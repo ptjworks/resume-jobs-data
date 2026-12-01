@@ -39,7 +39,10 @@ jobs:
           dir=$(jq -r .directory result.json)
           echo "CANDIDATE=$dir" >> "$GITHUB_ENV"
           python compare.py "$dir/jobs.db.gz" --previous .cache/baseline.db.gz > "$dir/changes.json"
-          jq '{source_as_of, size_bytes, counts}' result.json >> "$GITHUB_STEP_SUMMARY"
+          jq '{source_as_of, size_bytes, counts, quality: (.quality | {
+            quarantined_redirects_by_source, deduplicated: ([.deduplicated_by_source[]] | add // 0),
+            detail_identity_conflicts, detail_conflicts_by_field, detail_urls_with_multiple_titles
+          })}' result.json >> "$GITHUB_STEP_SUMMARY"
           cat "$dir/changes.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Store internal preview for seven days
         if: steps.visibility.outputs.value == 'PRIVATE'

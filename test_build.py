@@ -36,7 +36,7 @@ class CatalogTest(unittest.TestCase):
                     catalog[id_] = {"enabled":enabled,"record_kind":"position","source_kind":"official"}
                 src.execute("INSERT INTO source_run VALUES(?,?,'ok')",(id_,success))
                 src.execute("INSERT INTO job VALUES(?,?,1,'岗位','[]',?,NULL,NULL,?,NULL,?,?,0,?,NULL)",
-                            (id_,id_,channel,"https://example.com/jobs/1",end,seen,closed))
+                            (id_,id_,channel,f"https://example.com/jobs/{id_}",end,seen,closed))
             src.execute("""INSERT INTO job VALUES(
                 'beisen-legacy-kunlunxin:151258500','beisen-legacy-kunlunxin',1,'大模型推理工程实习生(J105856)',
                 '[]','campus',NULL,NULL,'https://kunlunxin.zhiye.com/zpdetail/151258500',NULL,NULL,?,0,NULL,'151258500')
@@ -77,15 +77,6 @@ class CatalogTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             source_link("baidu", {}, expected, "campus", "11111111-1111-1111-1111-111111111111")
         self.assertEqual(source_link("other", {}, legacy, "campus")[0], legacy)
-
-    def test_kunlunxin_branded_link(self):
-        source = "beisen-legacy-kunlunxin"
-        old = "https://kunlunxin.zhiye.com/zpdetail/151272408"
-        expected = "https://kunlunxin.zhiye.com/xiangqing?jobId=151272408"
-        for url in (old, expected):
-            self.assertEqual(source_link(source, {}, url, "intern", "151272408")[0], expected)
-        self.assertEqual(source_link("other", {}, old, "campus", "151272408")[0], old)
-        self.assertEqual(source_link(source, {}, old, "campus", "999")[0], old)
 
     def test_link_semantics(self):
         self.assertEqual(source_link("school",{"record_kind":"recruitment_notice"},

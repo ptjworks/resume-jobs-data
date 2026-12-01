@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from quality import normalize_catalog
 from upstream import digest, fetch
 
 BEIJING = timezone(timedelta(hours=8))
@@ -59,9 +60,6 @@ def source_link(source, info, url, recruit_type, posting_id=None):
     parsed = urlsplit(url or "")
     if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
         raise ValueError(f"无效来源链接，来源 {source}")
-    if source == "beisen-legacy-kunlunxin" and re.fullmatch(r"[0-9]+", str(posting_id)):
-        if url == f"https://kunlunxin.zhiye.com/zpdetail/{posting_id}":
-            url = f"https://kunlunxin.zhiye.com/xiangqing?jobId={posting_id}"
     if source == "baidu":
         url = baidu_detail_url(url, recruit_type, posting_id)
     if source == "jsonportal-cec" and recruit_type == "campus":
@@ -95,28 +93,21 @@ def build_database(src, dest, catalog, as_of):
     for row in rows:
         source = row["source_id"]
         channel = row["recruit_type"]
-        # The branded detail page explicitly labels this listing as an internship.
-        if row["id"] == "beisen-legacy-kunlunxin:151272408":
-            channel = "intern"
         url, kind = source_link(source, catalog.get(source, {}), row["url"], channel, row["source_job_id"])
-        # J105856 is already indexed from Baidu's internship portal. This mirror
-        # serves its old job HTML but redirects browsers to the general social jobs page.
-        if (row["id"] == "beisen-legacy-kunlunxin:151258500"
-                and url == "https://kunlunxin.zhiye.com/xiangqing?jobId=151258500"):
-            continue
         dest.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
             row["id"], source, row["company"], row["title"], row["cities"], channel,
             row["grad_year"], row["degree_min"], url, kind, row["publish_at"],
             row["apply_end"] or None, row["last_seen"], row["miss_count"]))
-    dest.commit()
     params = {"today": today, "as_of": as_of.isoformat()}
+    quality = normalize_catalog(dest, SEARCH, params, catalog)
+    dest.commit()
     counts = {t:dict() for t in ("campus","intern")}
     for category, status, count in dest.execute(
             f"SELECT recruit_type,availability,count(*) FROM ({SEARCH}) GROUP BY 1,2", params):
         counts[category][status] = count
     if not any(counts.values()) or dest.execute("PRAGMA quick_check").fetchone()[0] != "ok":
         raise ValueError("候选岗位库为空或完整性校验失败")
-    return counts, max((v for v in successes.values() if v), default=None)
+    return counts, max((v for v in successes.values() if v), default=None), quality
 
 
 def build(output, as_of):
@@ -128,7 +119,7 @@ def build(output, as_of):
             shutil.copyfileobj(inp, out)
         target = work/"jobs.db"
         with closing(sqlite3.connect((work/"source.db").as_uri()+"?mode=ro&immutable=1", uri=True)) as src, closing(sqlite3.connect(target)) as dest:
-            counts, data_time = build_database(src, dest, catalog, as_of)
+            counts, data_time, quality = build_database(src, dest, catalog, as_of)
         packed = work/"jobs.db.gz"
         with target.open("rb") as inp, packed.open("wb") as out:
             with gzip.GzipFile(filename="", mode="wb", fileobj=out, compresslevel=6, mtime=0) as zipped:
@@ -137,7 +128,7 @@ def build(output, as_of):
         version = sha[:20]
         summary = {"schema_version":1, "version":version,"as_of":as_of.isoformat(),"source_as_of":data_time,
                    "file":"jobs.db.gz","size_bytes":packed.stat().st_size,"sha256":sha,
-                   "counts":counts,"upstream":upstream}
+                   "counts":counts,"upstream":upstream,"quality":quality}
         candidate = work/"candidate"
         candidate.mkdir()
         packed.replace(candidate/"jobs.db.gz")
