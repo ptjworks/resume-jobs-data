@@ -43,10 +43,24 @@ WHERE j.deadline IS NULL OR j.deadline >= :today
 """
 
 
-def source_link(source, info, url, recruit_type):
+def baidu_detail_url(url, channel, posting_id):
+    category = {"campus": "GRADUATE", "intern": "INTERN"}[channel]
+    if not re.fullmatch(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", posting_id or ""):
+        raise ValueError(f"百度岗位 ID 格式待核对: {posting_id!r}")
+    base = "https://talent.baidu.com/jobs/detail"
+    legacy = f"{base}/{posting_id}?recruitType={category}"
+    canonical = f"{base}/{category}/{posting_id}"
+    if url not in (legacy, canonical):
+        raise ValueError(f"百度详情链接与已核实模板或岗位 ID 不匹配: {posting_id}")
+    return canonical
+
+
+def source_link(source, info, url, recruit_type, posting_id=None):
     parsed = urlsplit(url or "")
     if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
         raise ValueError(f"无效来源链接，来源 {source}")
+    if source == "baidu":
+        url = baidu_detail_url(url, recruit_type, posting_id)
     if source == "jsonportal-cec" and recruit_type == "campus":
         if re.fullmatch(r"https://campus\.cec\.com\.cn/position/\d+", url):
             url = "https://campus.cec.com.cn/position?positionType=0"
@@ -77,7 +91,7 @@ def build_database(src, dest, catalog, as_of):
     """, (today,))
     for row in rows:
         source = row["source_id"]
-        url, kind = source_link(source, catalog.get(source, {}), row["url"], row["recruit_type"])
+        url, kind = source_link(source, catalog.get(source, {}), row["url"], row["recruit_type"], row["source_job_id"])
         dest.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
             row["id"], source, row["company"], row["title"], row["cities"], row["recruit_type"],
             row["grad_year"], row["degree_min"], url, kind, row["publish_at"],

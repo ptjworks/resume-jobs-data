@@ -16,7 +16,7 @@ class CatalogTest(unittest.TestCase):
               CREATE TABLE company(id,name);
               INSERT INTO company VALUES(1,'公司');
               CREATE TABLE job(id,source_id,company_id,title,cities,recruit_type,grad_year,
-                               degree_min,url,publish_at,apply_end,last_seen,miss_count,closed_at);
+                               degree_min,url,publish_at,apply_end,last_seen,miss_count,closed_at,source_job_id);
             """)
             catalog = {}
             cases = [
@@ -35,7 +35,7 @@ class CatalogTest(unittest.TestCase):
                 if enabled is not None:
                     catalog[id_] = {"enabled":enabled,"record_kind":"position","source_kind":"official"}
                 src.execute("INSERT INTO source_run VALUES(?,?,'ok')",(id_,success))
-                src.execute("INSERT INTO job VALUES(?,?,1,'岗位','[]',?,NULL,NULL,?,NULL,?,?,0,?)",
+                src.execute("INSERT INTO job VALUES(?,?,1,'岗位','[]',?,NULL,NULL,?,NULL,?,?,0,?,NULL)",
                             (id_,id_,channel,"https://example.com/jobs/1",end,seen,closed))
             build_database(src,dest,catalog,datetime.fromisoformat(stamp.replace("Z","+00:00")))
             def states(date, clock):
@@ -47,6 +47,22 @@ class CatalogTest(unittest.TestCase):
             tomorrow = states("2026-12-02","2026-12-02T12:00:00Z")
             self.assertNotIn("today",tomorrow)
             self.assertEqual(tomorrow["edge"],"unconfirmed")
+
+    def test_baidu_details_use_official_route_and_preserve_posting_id(self):
+        posting = "0016a3f3-f5d4-4930-b23b-a58b5dc093a8"
+        base = "https://talent.baidu.com/jobs/detail"
+        for channel, category in (("intern", "INTERN"), ("campus", "GRADUATE")):
+            expected = f"{base}/{category}/{posting}"
+            legacy = f"{base}/{posting}?recruitType={category}"
+            for candidate in (legacy, expected):
+                with self.subTest(url=candidate):
+                    self.assertEqual(source_link("baidu", {}, candidate, channel, posting),
+                                     (expected, "source_page"))
+        with self.assertRaises(ValueError):
+            source_link("baidu", {}, legacy, "intern", posting)
+        with self.assertRaises(ValueError):
+            source_link("baidu", {}, expected, "campus", "11111111-1111-1111-1111-111111111111")
+        self.assertEqual(source_link("other", {}, legacy, "campus")[0], legacy)
 
     def test_link_semantics(self):
         self.assertEqual(source_link("school",{"record_kind":"recruitment_notice"},

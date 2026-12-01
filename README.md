@@ -30,3 +30,7 @@ CI 在 `changes.json` 中对比上一次成功缓存的内部候选包，列出�
 - `build.SEARCH` 给出带动态状态的参考 SQL。客户端绑定当前 UTC 时间与北京时间日期，每次查询时重算时效。最近七天（含边界）观察到、最近一次成功采集仍可见且来源启用的为 `recent`，其余收起到「近期未确认」。卡片展示 `last_seen`。
 - `source_notice` 显示「查看公告」，`project_listing` 显示「查看项目列表」，`source_page` 显示「打开原页」。标题与链接来自第三方，作为文本及 HTTP(S) 外链处理。
 - 公开 Release、官网清单和桌面端更新器属于后续阶段。公开分发前按来源核对允许展示的字段，结构化索引保留来源与观测时间。见 [上游字段定义](https://github.com/lijiaqi-AI-Product-Manager/job_radar/blob/main/skill/jobradar/references/fields.md) 和 [数据使用说明](https://github.com/lijiaqi-AI-Product-Manager/job_radar/blob/main/docs/DATA-LICENSE.md)。
+
+### 百度详情链接抽查
+
+构建时逐行核对百度来源的岗位 ID、渠道与 URL 模板。将已识别的旧模板转换为官网详情页；遇到未识别的格式，停止生成该候选包并提示核对。日常构建只做离线校验。首次接入、发现用户反馈或模板变化时，从两个渠道各抽样打开原页，同时核对最终 URL 与页面内的岗位编号。跳到 `/jobs/404` 即使返回 HTTP 200 也按失效入口处理。详情可读和申请状态分别判断。
