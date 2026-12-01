@@ -37,13 +37,27 @@ class CatalogTest(unittest.TestCase):
                 src.execute("INSERT INTO source_run VALUES(?,?,'ok')",(id_,success))
                 src.execute("INSERT INTO job VALUES(?,?,1,'岗位','[]',?,NULL,NULL,?,NULL,?,?,0,?,NULL)",
                             (id_,id_,channel,"https://example.com/jobs/1",end,seen,closed))
+            src.execute("""INSERT INTO job VALUES(
+                'beisen-legacy-kunlunxin:151258500','beisen-legacy-kunlunxin',1,'大模型推理工程实习生(J105856)',
+                '[]','campus',NULL,NULL,'https://kunlunxin.zhiye.com/zpdetail/151258500',NULL,NULL,?,0,NULL,'151258500')
+            """, (stamp,))
+            posting_id = "22af15e9-82c2-4599-857f-a698be40a364"
+            catalog["baidu"] = {"enabled": True, "record_kind": "position", "source_kind": "official"}
+            src.execute("INSERT INTO source_run VALUES('baidu',?,'ok')", (stamp,))
+            src.execute("""INSERT INTO job VALUES(
+                ?,'baidu',1,'大模型推理工程实习生（J105856）',
+                '[]','intern',NULL,NULL,?,NULL,NULL,?,0,NULL,?)
+            """, (f"baidu:{posting_id}", f"https://talent.baidu.com/jobs/detail/{posting_id}?recruitType=INTERN",
+                  stamp, posting_id))
             build_database(src,dest,catalog,datetime.fromisoformat(stamp.replace("Z","+00:00")))
             def states(date, clock):
                 return dict(dest.execute(f"SELECT id,availability FROM ({SEARCH})",
                                          {"as_of":clock,"today":date}))
             self.assertEqual(states("2026-12-01",stamp),{
                 "today":"recent","edge":"recent","old":"unconfirmed","missed":"unconfirmed",
-                "disabled":"unconfirmed","unknown":"unconfirmed"})
+                "disabled":"unconfirmed","unknown":"unconfirmed", f"baidu:{posting_id}":"recent"})
+            baidu_job = dest.execute("SELECT url, recruit_type FROM jobs WHERE id=?", (f"baidu:{posting_id}",)).fetchone()
+            self.assertEqual(baidu_job, (f"https://talent.baidu.com/jobs/detail/INTERN/{posting_id}", "intern"))
             tomorrow = states("2026-12-02","2026-12-02T12:00:00Z")
             self.assertNotIn("today",tomorrow)
             self.assertEqual(tomorrow["edge"],"unconfirmed")

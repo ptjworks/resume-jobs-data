@@ -99,6 +99,11 @@ def build_database(src, dest, catalog, as_of):
         if row["id"] == "beisen-legacy-kunlunxin:151272408":
             channel = "intern"
         url, kind = source_link(source, catalog.get(source, {}), row["url"], channel, row["source_job_id"])
+        # J105856 is already indexed from Baidu's internship portal. This mirror
+        # serves its old job HTML but redirects browsers to the general social jobs page.
+        if (row["id"] == "beisen-legacy-kunlunxin:151258500"
+                and url == "https://kunlunxin.zhiye.com/xiangqing?jobId=151258500"):
+            continue
         dest.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
             row["id"], source, row["company"], row["title"], row["cities"], channel,
             row["grad_year"], row["degree_min"], url, kind, row["publish_at"],
