@@ -64,6 +64,15 @@ class CatalogTest(unittest.TestCase):
             source_link("baidu", {}, expected, "campus", "11111111-1111-1111-1111-111111111111")
         self.assertEqual(source_link("other", {}, legacy, "campus")[0], legacy)
 
+    def test_kunlunxin_branded_link(self):
+        source = "beisen-legacy-kunlunxin"
+        old = "https://kunlunxin.zhiye.com/zpdetail/151272408"
+        expected = "https://kunlunxin.zhiye.com/xiangqing?jobId=151272408"
+        for url in (old, expected):
+            self.assertEqual(source_link(source, {}, url, "intern", "151272408")[0], expected)
+        self.assertEqual(source_link("other", {}, old, "campus", "151272408")[0], old)
+        self.assertEqual(source_link(source, {}, old, "campus", "999")[0], old)
+
     def test_link_semantics(self):
         self.assertEqual(source_link("school",{"record_kind":"recruitment_notice"},
                          "https://example.com/article","campus")[1],"source_notice")

@@ -59,6 +59,9 @@ def source_link(source, info, url, recruit_type, posting_id=None):
     parsed = urlsplit(url or "")
     if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
         raise ValueError(f"无效来源链接，来源 {source}")
+    if source == "beisen-legacy-kunlunxin" and re.fullmatch(r"[0-9]+", str(posting_id)):
+        if url == f"https://kunlunxin.zhiye.com/zpdetail/{posting_id}":
+            url = f"https://kunlunxin.zhiye.com/xiangqing?jobId={posting_id}"
     if source == "baidu":
         url = baidu_detail_url(url, recruit_type, posting_id)
     if source == "jsonportal-cec" and recruit_type == "campus":
@@ -91,9 +94,13 @@ def build_database(src, dest, catalog, as_of):
     """, (today,))
     for row in rows:
         source = row["source_id"]
-        url, kind = source_link(source, catalog.get(source, {}), row["url"], row["recruit_type"], row["source_job_id"])
+        channel = row["recruit_type"]
+        # The branded detail page explicitly labels this listing as an internship.
+        if row["id"] == "beisen-legacy-kunlunxin:151272408":
+            channel = "intern"
+        url, kind = source_link(source, catalog.get(source, {}), row["url"], channel, row["source_job_id"])
         dest.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
-            row["id"], source, row["company"], row["title"], row["cities"], row["recruit_type"],
+            row["id"], source, row["company"], row["title"], row["cities"], channel,
             row["grad_year"], row["degree_min"], url, kind, row["publish_at"],
             row["apply_end"] or None, row["last_seen"], row["miss_count"]))
     dest.commit()
