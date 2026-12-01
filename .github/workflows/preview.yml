@@ -1,0 +1,58 @@
+name: Preview catalog
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *"
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: catalog-preview
+  cancel-in-progress: false
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m unittest discover -v
+      - name: Check repository visibility
+        id: visibility
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "value=$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" >> "$GITHUB_OUTPUT"
+      - name: Restore last internal preview
+        if: steps.visibility.outputs.value == 'PRIVATE'
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/baseline.db.gz
+          key: preview-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: preview-v1-
+      - name: Build internal preview
+        if: steps.visibility.outputs.value == 'PRIVATE'
+        run: |
+          python build.py > result.json
+          dir=$(jq -r .directory result.json)
+          echo "CANDIDATE=$dir" >> "$GITHUB_ENV"
+          python compare.py "$dir/jobs.db.gz" --previous .cache/baseline.db.gz > "$dir/changes.json"
+          jq '{source_as_of, size_bytes, counts}' result.json >> "$GITHUB_STEP_SUMMARY"
+          cat "$dir/changes.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Store internal preview for seven days
+        if: steps.visibility.outputs.value == 'PRIVATE'
+        uses: actions/upload-artifact@v4
+        with:
+          name: jobs-preview-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.CANDIDATE }}
+          if-no-files-found: error
+          retention-days: 7
+      - if: steps.visibility.outputs.value == 'PRIVATE'
+        run: cp "$CANDIDATE/jobs.db.gz" .cache/baseline.db.gz
+      - if: steps.visibility.outputs.value == 'PRIVATE'
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/baseline.db.gz
+          key: preview-v1-${{ github.run_id }}-${{ github.run_attempt }}
