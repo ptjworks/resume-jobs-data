@@ -20,42 +20,21 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m unittest discover -v
-      - name: Check repository visibility
-        id: visibility
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: echo "value=$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" >> "$GITHUB_OUTPUT"
-      - name: Restore last internal preview
-        if: steps.visibility.outputs.value == 'PRIVATE'
-        uses: actions/cache/restore@v4
-        with:
-          path: .cache/baseline.db.gz
-          key: preview-v1-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: preview-v1-
-      - name: Build internal preview
-        if: steps.visibility.outputs.value == 'PRIVATE'
+      - name: Build the public-field candidate
         run: |
-          python build.py > result.json
-          dir=$(jq -r .directory result.json)
-          echo "CANDIDATE=$dir" >> "$GITHUB_ENV"
-          python compare.py "$dir/jobs.db.gz" --previous .cache/baseline.db.gz > "$dir/changes.json"
-          jq '{source_as_of, size_bytes, counts, quality: (.quality | {
-            quarantined_redirects_by_source, deduplicated: ([.deduplicated_by_source[]] | add // 0),
-            detail_identity_conflicts, detail_conflicts_by_field, detail_urls_with_multiple_titles
-          })}' result.json >> "$GITHUB_STEP_SUMMARY"
-          cat "$dir/changes.json" >> "$GITHUB_STEP_SUMMARY"
-      - name: Store internal preview for seven days
-        if: steps.visibility.outputs.value == 'PRIVATE'
+          python build.py > internal-result.json
+          internal=$(jq -r .directory internal-result.json)
+          python public_catalog.py "$internal" out/public-candidate
+          tag=$(python release_manifest.py out/public-candidate --repo "$GITHUB_REPOSITORY")
+          echo "**Candidate:** $tag" >> "$GITHUB_STEP_SUMMARY"
+          jq '{source_as_of, count, size_bytes}' out/public-candidate/preview.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Store the public-field candidate
         uses: actions/upload-artifact@v4
         with:
-          name: jobs-preview-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ env.CANDIDATE }}
+          name: catalog-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            out/public-candidate/jobs.db.gz
+            out/public-candidate/preview.json
+            out/public-candidate/latest.json
           if-no-files-found: error
           retention-days: 7
-      - if: steps.visibility.outputs.value == 'PRIVATE'
-        run: cp "$CANDIDATE/jobs.db.gz" .cache/baseline.db.gz
-      - if: steps.visibility.outputs.value == 'PRIVATE'
-        uses: actions/cache/save@v4
-        with:
-          path: .cache/baseline.db.gz
-          key: preview-v1-${{ github.run_id }}-${{ github.run_attempt }}

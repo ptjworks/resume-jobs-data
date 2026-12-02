@@ -1,6 +1,6 @@
 # 网申快填校招与实习数据
 
-此仓库负责网申快填的内部岗位预览。GitHub Actions 每天北京时间 11:17 检查 Job Radar，也可在 Actions 的 **Preview catalog → Run workflow** 手动运行。私有仓库的工作流生成一份带索引的 SQLite 压缩包和预览报告，保存七天。预览成功后，在工作流的 Summary 查看数量、文件大小和变动摘要，在 Artifacts 下载。
+此仓库负责网申快填的校招和实习岗位包。GitHub Actions 每天北京时间 11:17 读取 Job Radar，也可以从 **Preview catalog → Run workflow** 手动运行。工作流的 Summary 列出岗位数量、包大小和数据时间。Artifacts 提供六字段候选包与发布清单，保留七天。
 
 主应用跟踪议题见 [ptjworks/resume-form-assistant-plugin#620](https://github.com/ptjworks/resume-form-assistant-plugin/issues/620)。
 
@@ -21,7 +21,7 @@ python3 build.py
 python3 compare.py path/to/new/jobs.db.gz --previous path/to/old/jobs.db.gz
 ```
 
-CI 在 `changes.json` 中对比上一次成功缓存的内部候选包，列出新增、内容或来源状态变化、仅刷新观测时间、移出。缓存不存在时输出首次基线提示。按七天规则自然变旧的记录体现在预览分类统计中。
+上述命令可在本机比较两个内部候选包，查看新增、内容或来源状态变化、仅刷新观测时间及移出数量。
 
 ## 消费端约定
 
@@ -29,7 +29,7 @@ CI 在 `changes.json` 中对比上一次成功缓存的内部候选包，列出�
 - 只纳入校招与实习，保留截止日未知的记录；排除已明确下架及北京时间当天之前已截止的岗位。企业的网申截止日取 `apply_end`。六个月发布时间窗口可在客户端作为筛选项。
 - `build.SEARCH` 给出带动态状态的参考 SQL。客户端绑定当前 UTC 时间与北京时间日期，每次查询时重算时效。最近七天（含边界）观察到、最近一次成功采集仍可见且来源启用的为 `recent`，其余收起到「近期未确认」。卡片展示 `last_seen`。
 - `source_notice` 显示「查看公告」，`project_listing` 显示「查看项目列表」，`source_page` 显示「打开原页」。标题与链接来自第三方，作为文本及 HTTP(S) 外链处理。
-- 公开 Release、官网清单和桌面端更新器属于后续阶段。公开分发前按来源核对允许展示的字段，结构化索引保留来源与观测时间。见 [上游字段定义](https://github.com/lijiaqi-AI-Product-Manager/job_radar/blob/main/skill/jobradar/references/fields.md) 和 [数据使用说明](https://github.com/lijiaqi-AI-Product-Manager/job_radar/blob/main/docs/DATA-LICENSE.md)。
+- 公开岗位包使用本页下方的 v2 格式。详情和投递入口以招聘原页为准。见 [上游字段定义](https://github.com/lijiaqi-AI-Product-Manager/job_radar/blob/main/skill/jobradar/references/fields.md) 和 [数据使用说明](https://github.com/lijiaqi-AI-Product-Manager/job_radar/blob/main/docs/DATA-LICENSE.md)。
 
 ### 百度详情链接抽查
 
@@ -52,4 +52,4 @@ python3 public_catalog.py out/<内部候选目录> out/<公开候选目录>
 python3 release_manifest.py out/<公开候选目录> --repo ptjworks/resume-jobs-data
 ```
 
-生成清单时复核压缩包摘要、SQLite 表和列。公开候选包经审核后交给分发流程。官网清单只指向用户可匿名访问的附件。合成样例工作流可提前验证 v2 打包和草稿 Release。
+生成清单时复核压缩包摘要、SQLite 表和列。候选包确认后，在 Actions 打开 **Release catalog candidate**，填入成功的 **Preview catalog** 运行 ID。默认仅生成草稿，并重新下载两份附件核对。公开仓库可勾选 **Publish after verification**，工作流发布后会尝试匿名下载两份附件，校验成功才标为 Latest。相同内容复用现有标签。官网版本清单使用此 Release 的 `latest.json`。

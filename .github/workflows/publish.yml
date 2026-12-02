@@ -1,0 +1,74 @@
+name: Release catalog candidate
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_run_id:
+        description: Successful Preview catalog run ID
+        required: true
+        type: string
+      publish:
+        description: Publish after verification on a public repository
+        default: false
+        type: boolean
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: catalog-publish
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
+      PUBLISH: ${{ inputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify the candidate and stage its Release
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          if [ "$PUBLISH" = true ]; then
+            test "$(gh repo view "$repo" --json visibility --jq .visibility)" = PUBLIC
+          fi
+          [[ "$CANDIDATE_RUN_ID" =~ ^[0-9]+$ ]]
+          run=$(gh api "repos/$repo/actions/runs/$CANDIDATE_RUN_ID")
+          jq -e '.path == ".github/workflows/preview.yml" and .head_branch == "main" and .conclusion == "success"' <<< "$run" >/dev/null
+          attempt=$(jq -r .run_attempt <<< "$run")
+          revision=$(jq -r .head_sha <<< "$run")
+          dir="$RUNNER_TEMP/candidate"
+          gh run download "$CANDIDATE_RUN_ID" --repo "$repo" --name "catalog-candidate-$CANDIDATE_RUN_ID-$attempt" --dir "$dir"
+          tag=$(python release_manifest.py "$dir" --repo "$repo")
+          if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+            gh release create "$tag" "$dir/jobs.db.gz" "$dir/latest.json" \
+              --repo "$repo" --target "$revision" --draft --latest=false \
+              --title "校招与实习岗位库 $tag" --notes "校招与实习岗位索引。来源为 Job Radar，岗位详情与投递以原始链接为准。"
+          fi
+          stage="$RUNNER_TEMP/verified"
+          gh release download "$tag" --repo "$repo" --dir "$stage" --pattern jobs.db.gz --pattern latest.json
+          cmp "$dir/jobs.db.gz" "$stage/jobs.db.gz"
+          cmp <(jq -S 'del(.source_as_of)' "$dir/latest.json") <(jq -S 'del(.source_as_of)' "$stage/latest.json")
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "VERIFIED_RELEASE=$stage" >> "$GITHUB_ENV"
+          gh release view "$tag" --repo "$repo" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish and verify anonymous downloads
+        if: inputs.publish
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          if [ "$(gh release view "$TAG" --repo "$repo" --json isDraft --jq .isDraft)" = true ]; then
+            gh release edit "$TAG" --repo "$repo" --draft=false --latest=false
+          fi
+          base="https://github.com/$repo/releases/download/$TAG"
+          for file in jobs.db.gz latest.json; do
+            curl --fail --silent --show-error --location --retry 3 --max-time 120 "$base/$file" -o "$RUNNER_TEMP/$file"
+            cmp "$VERIFIED_RELEASE/$file" "$RUNNER_TEMP/$file"
+          done
+          gh release edit "$TAG" --repo "$repo" --latest
+          echo "[公开版本清单]($base/latest.json)" >> "$GITHUB_STEP_SUMMARY"
