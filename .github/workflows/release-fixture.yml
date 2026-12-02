@@ -22,10 +22,8 @@ jobs:
         run: |
           test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
           python release_fixture.py
-          approved="$RUNNER_TEMP/fixture-sources.json"
-          printf '%s\n' '{"fixture":"Synthetic test fixture"}' > "$approved"
           dir=out/public-fixture
-          python public_catalog.py out/release-fixture "$dir" --approved-sources "$approved"
+          python public_catalog.py out/release-fixture "$dir"
           tag=$(python release_manifest.py "$dir" --repo "$GITHUB_REPOSITORY" --test-release)
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft > "$RUNNER_TEMP/draft"; then
             test "$(cat "$RUNNER_TEMP/draft")" = true

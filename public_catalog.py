@@ -29,17 +29,13 @@ def check_public_schema(db):
         raise ValueError("岗位包超出公开字段范围或格式不符")
 
 
-def project(src, dst, source_ids, today):
-    if not source_ids:
-        raise ValueError("尚无已核对分发范围的招聘来源，无法生成公开包")
-    placeholders = ",".join("?" for _ in source_ids)
+def project(src, dst, today):
     # Only export single-posting links from active, matching observations. The
     # desktop can infer subsequent aging from the exported observation date.
     query = f"""
         SELECT {', '.join('j.' + field if field != 'last_seen' else "date(j.last_seen,'+8 hours')" for field in FIELDS)}
         FROM jobs j JOIN sources s USING(source_id)
-        WHERE j.source_id IN ({placeholders})
-          AND j.recruit_type IN ('campus','intern')
+        WHERE j.recruit_type IN ('campus','intern')
           AND j.link_kind='source_page'
           AND s.enabled=1 AND j.miss_count=0
           AND julianday(j.last_seen)>=julianday(s.last_success)
@@ -47,22 +43,17 @@ def project(src, dst, source_ids, today):
         ORDER BY j.id
     """
     dst.executescript(SCHEMA)
-    rows = src.execute(query, (*source_ids, today))
+    rows = src.execute(query, (today,))
     dst.executemany(f"INSERT INTO jobs VALUES ({','.join('?' for _ in FIELDS)})", rows)
     count = dst.execute("SELECT count(*) FROM jobs").fetchone()[0]
     if not count:
-        raise ValueError("所选来源目前没有可导出的有效岗位")
+        raise ValueError("目前没有符合条件的校招或实习岗位")
     check_public_schema(dst)
     dst.commit()
     return count
 
 
-def export(candidate, output, sources_file):
-    allowed = json.loads(sources_file.read_text(encoding="utf-8"))
-    if not isinstance(allowed, dict) or not allowed or not all(
-        isinstance(evidence, str) and evidence.strip() for evidence in allowed.values()
-    ):
-        raise ValueError("请提供已核对的来源 ID 和对应条款或授权记录")
+def export(candidate, output):
     internal = json.loads((candidate / "preview.json").read_text(encoding="utf-8"))
     archive = candidate / "jobs.db.gz"
     if internal["schema_version"] != 1 or digest(archive) != internal["sha256"]:
@@ -77,7 +68,7 @@ def export(candidate, output, sources_file):
             shutil.copyfileobj(packed, stream)
         public_db = root / "public.db"
         with closing(sqlite3.connect(internal_db.as_uri()+"?mode=ro", uri=True)) as src, closing(sqlite3.connect(public_db)) as dst:
-            count = project(src, dst, tuple(sorted(allowed)), today)
+            count = project(src, dst, today)
         staged = root / "candidate"
         staged.mkdir()
         packed_path = staged / "jobs.db.gz"
@@ -97,6 +88,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("candidate", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--approved-sources", required=True, type=Path)
     args = parser.parse_args()
-    export(args.candidate, args.output, args.approved_sources)
+    export(args.candidate, args.output)
