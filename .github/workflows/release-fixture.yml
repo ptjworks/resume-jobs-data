@@ -22,7 +22,10 @@ jobs:
         run: |
           test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
           python release_fixture.py
-          dir=out/release-fixture
+          approved="$RUNNER_TEMP/fixture-sources.json"
+          printf '%s\n' '{"fixture":"Synthetic test fixture"}' > "$approved"
+          dir=out/public-fixture
+          python public_catalog.py out/release-fixture "$dir" --approved-sources "$approved"
           tag=$(python release_manifest.py "$dir" --repo "$GITHUB_REPOSITORY" --test-release)
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft > "$RUNNER_TEMP/draft"; then
             test "$(cat "$RUNNER_TEMP/draft")" = true
@@ -36,6 +39,6 @@ jobs:
         run: |
           dir="$RUNNER_TEMP/verified"
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$dir" --pattern jobs.db.gz --pattern latest.json
-          cmp out/release-fixture/latest.json "$dir/latest.json"
-          cmp out/release-fixture/jobs.db.gz "$dir/jobs.db.gz"
+          cmp out/public-fixture/latest.json "$dir/latest.json"
+          cmp out/public-fixture/jobs.db.gz "$dir/jobs.db.gz"
           echo "[已校验的草稿 Release](https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag)" >> "$GITHUB_STEP_SUMMARY"
