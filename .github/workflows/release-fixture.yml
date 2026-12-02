@@ -1,0 +1,41 @@
+name: Test catalog release
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: catalog-release-fixture
+  cancel-in-progress: false
+jobs:
+  draft:
+    if: github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Prepare a fictional catalog and draft release
+        run: |
+          test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
+          python release_fixture.py
+          dir=out/release-fixture
+          tag=$(python release_manifest.py "$dir" --repo "$GITHUB_REPOSITORY" --test-release)
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft > "$RUNNER_TEMP/draft"; then
+            test "$(cat "$RUNNER_TEMP/draft")" = true
+          else
+            gh release create "$tag" "$dir/jobs.db.gz" "$dir/latest.json" \
+              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --latest=false \
+              --title "岗位包发布联调 $tag" --notes "仅含合成岗位，用于验证版本清单与附件下载。"
+          fi
+          echo "tag=$tag" >> "$GITHUB_ENV"
+      - name: Verify uploaded assets
+        run: |
+          dir="$RUNNER_TEMP/verified"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$dir" --pattern jobs.db.gz --pattern latest.json
+          cmp out/release-fixture/latest.json "$dir/latest.json"
+          cmp out/release-fixture/jobs.db.gz "$dir/jobs.db.gz"
+          echo "[已校验的草稿 Release](https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag)" >> "$GITHUB_STEP_SUMMARY"
