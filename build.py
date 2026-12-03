@@ -74,7 +74,7 @@ def source_link(source, info, url, recruit_type, posting_id=None):
     return url, "source_page"
 
 
-def build_database(src, dest, catalog, as_of, *, include_social=False):
+def build_database(src, dest, catalog, as_of):
     today = as_of.astimezone(BEIJING).date().isoformat()
     src.row_factory = sqlite3.Row
     dest.execute("PRAGMA foreign_keys=ON")
@@ -86,14 +86,13 @@ def build_database(src, dest, catalog, as_of, *, include_social=False):
         dest.execute("INSERT INTO sources VALUES(?,?,?,?,?)", (
             source, info.get("source_kind","unknown"), info.get("record_kind","unknown"),
             info.get("enabled"), successes.get(source)))
-    recruit_types = ALL_RECRUIT_TYPES if include_social else CAMPUS_RECRUIT_TYPES
-    placeholders = ", ".join("?" for _ in recruit_types)
+    placeholders = ", ".join("?" for _ in ALL_RECRUIT_TYPES)
     rows = src.execute(f"""
         SELECT j.*, c.name AS company FROM job j JOIN company c ON c.id=j.company_id
         WHERE j.recruit_type IN ({placeholders}) AND NULLIF(j.closed_at,'') IS NULL
           AND (NULLIF(j.apply_end,'') IS NULL OR j.apply_end>=?)
         ORDER BY j.id
-    """, (*recruit_types, today))
+    """, (*ALL_RECRUIT_TYPES, today))
     for row in rows:
         source = row["source_id"]
         channel = row["recruit_type"]
@@ -105,7 +104,7 @@ def build_database(src, dest, catalog, as_of, *, include_social=False):
     params = {"today": today, "as_of": as_of.isoformat()}
     quality = normalize_catalog(dest, SEARCH, params, catalog)
     dest.commit()
-    counts = {category: {} for category in recruit_types}
+    counts = {category: {} for category in ALL_RECRUIT_TYPES}
     for category, status, count in dest.execute(
             f"SELECT recruit_type,availability,count(*) FROM ({SEARCH}) GROUP BY 1,2", params):
         counts[category][status] = count
@@ -114,7 +113,7 @@ def build_database(src, dest, catalog, as_of, *, include_social=False):
     return counts, max((v for v in successes.values() if v), default=None), quality
 
 
-def build(output, as_of, *, include_social=False):
+def build(output, as_of):
     archive, catalog, upstream = fetch(Path(".cache"))
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as temp:
@@ -123,7 +122,7 @@ def build(output, as_of, *, include_social=False):
             shutil.copyfileobj(inp, out)
         target = work/"jobs.db"
         with closing(sqlite3.connect((work/"source.db").as_uri()+"?mode=ro&immutable=1", uri=True)) as src, closing(sqlite3.connect(target)) as dest:
-            counts, data_time, quality = build_database(src, dest, catalog, as_of, include_social=include_social)
+            counts, data_time, quality = build_database(src, dest, catalog, as_of)
         packed = work/"jobs.db.gz"
         with target.open("rb") as inp, packed.open("wb") as out:
             with gzip.GzipFile(filename="", mode="wb", fileobj=out, compresslevel=6, mtime=0) as zipped:
@@ -151,10 +150,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--output",type=Path,default=Path("out"))
     parser.add_argument("--as-of",help="带时区的 ISO 8601 观测基准（默认当前时间）")
-    parser.add_argument("--include-social", action="store_true", help="同时收录社招岗位")
     args = parser.parse_args()
     now = datetime.fromisoformat(args.as_of.replace("Z","+00:00")) if args.as_of else datetime.now(timezone.utc)
     if now.tzinfo is None:
         parser.error("--as-of 需要时区")
-    build(args.output.resolve(), now.astimezone(timezone.utc).replace(microsecond=0),
-          include_social=args.include_social)
+    build(args.output.resolve(), now.astimezone(timezone.utc).replace(microsecond=0))

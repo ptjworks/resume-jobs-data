@@ -1,6 +1,6 @@
 # 网申快填岗位数据
 
-此仓库负责网申快填的岗位包。GitHub Actions 每天北京时间 11:17 读取 Job Radar，也可以从 **Preview catalog → Run workflow** 手动运行。工作流为校招和实习生成 v2 候选包，同时生成包含社招的 v3 候选包。Summary 列出岗位数量、包大小和数据时间，Artifacts 保留七天。
+此仓库负责网申快填的岗位包。GitHub Actions 每天北京时间 11:17 读取 Job Radar，也可以从 **Preview catalog → Run workflow** 手动运行。候选包包含校招、实习和社招。Summary 列出岗位数量、包大小和数据时间，Artifacts 保留七天。
 
 主应用跟踪议题见 [ptjworks/resume-form-assistant-plugin#620](https://github.com/ptjworks/resume-form-assistant-plugin/issues/620)。
 
@@ -15,7 +15,7 @@ python3 build.py
 
 构建器读取 [Job Radar 公共 Release](https://github.com/lijiaqi-AI-Product-Manager/job_radar/releases/tag/data-latest) 的完整性清单，校验岗位库大小与 SHA-256。已验证的压缩库保存在本机 `.cache/`。来源分类取自上游构建时的 main 提交，记录具体 revision；来源目录缺项按未知处理。需要固定评估时间，可传 `--as-of 2026-12-01T12:00:00+08:00`。
 
-输出在 `out/<评估时间>-<内容版本>/`。其中 `jobs.db.gz` 是整包，`preview.json` 包含上游版本、观测基准、两种招聘类型的分组数量以及文件大小和摘要。两个文件全部准备好后一起切换到目标目录。同一输入、评估时间和构建环境可以复算。已缓存的上游包和本地输出由操作者按需清理。
+输出在 `out/<评估时间>-<内容版本>/`。其中 `jobs.db.gz` 是整包，`preview.json` 包含上游版本、观测基准、招聘类型的分组数量以及文件大小和摘要。两个文件全部准备好后一起切换到目标目录。同一输入、评估时间和构建环境可以复算。已缓存的上游包和本地输出由操作者按需清理。
 
 ```sh
 python3 compare.py path/to/new/jobs.db.gz --previous path/to/old/jobs.db.gz
@@ -26,10 +26,10 @@ python3 compare.py path/to/new/jobs.db.gz --previous path/to/old/jobs.db.gz
 ## 消费端约定
 
 - SQLite 包格式 v1。表 `jobs` 保留上游岗位 ID、来源、公司、标题、城市 JSON 数组、渠道、届别、学历、链接、日期、观测时间及缺席计数。表 `sources` 保留来源分类、记录类型、启用状态及最后成功采集时间。个人档案用提供方 `job_radar` 与岗位 ID 关联。
-- 默认纳入校招与实习。构建内部包时加 `--include-social` 可纳入社招。三类岗位采用相同的下架、截止日和去重规则，截止日未知的记录保留。企业网申截止日取 `apply_end`。
+- 校招、实习和社招采用相同的下架、截止日和去重规则，截止日未知的记录保留。企业网申截止日取 `apply_end`。
 - `build.SEARCH` 给出带动态状态的参考 SQL。客户端绑定当前 UTC 时间与北京时间日期，每次查询时重算时效。最近七天（含边界）观察到、最近一次成功采集仍可见且来源启用的为 `recent`，其余收起到「近期未确认」。卡片展示 `last_seen`。
 - `source_notice` 显示「查看公告」，`project_listing` 显示「查看项目列表」，`source_page` 显示「打开原页」。标题与链接来自第三方，作为文本及 HTTP(S) 外链处理。
-- 公开岗位包使用本页下方的 v2 或 v3 格式。详情和投递入口以招聘原页为准。见 [上游字段定义](https://github.com/lijiaqi-AI-Product-Manager/job_radar/blob/main/skill/jobradar/references/fields.md) 和 [数据使用说明](https://github.com/lijiaqi-AI-Product-Manager/job_radar/blob/main/docs/DATA-LICENSE.md)。
+- 公开岗位包使用本页下方的 v3 格式。详情和投递入口以招聘原页为准。见 [上游字段定义](https://github.com/lijiaqi-AI-Product-Manager/job_radar/blob/main/skill/jobradar/references/fields.md) 和 [数据使用说明](https://github.com/lijiaqi-AI-Product-Manager/job_radar/blob/main/docs/DATA-LICENSE.md)。
 
 ### 百度详情链接抽查
 
@@ -43,7 +43,7 @@ python3 compare.py path/to/new/jobs.db.gz --previous path/to/old/jobs.db.gz
 
 ### 公开岗位包
 
-公开包字段为公司、岗位名称、城市、招聘类型、发布日期、截止日、最近观测日期及原始招聘链接。日期按北京时间计。内部预览使用 v1。公开包收录仍在来源列表里且未明确过期的单岗。v2 收录校招和实习，v3 同时收录社招。
+公开包字段为公司、岗位名称、城市、招聘类型、发布日期、截止日、最近观测日期及原始招聘链接。日期按北京时间计。内部预览使用 v1。公开 v3 包收录仍在来源列表里且未明确过期的单岗。
 
 从内部候选包生成公开候选包及清单：
 
@@ -52,6 +52,4 @@ python3 public_catalog.py out/<内部候选目录> out/<公开候选目录>
 python3 release_manifest.py out/<公开候选目录> --repo ptjworks/resume-jobs-data
 ```
 
-导出含社招的公开候选包时，使用含社招的内部包，并给 `public_catalog.py` 加 `--schema-version 3`。
-
-生成清单时复核压缩包摘要、SQLite 表和列，以及版本允许的招聘类型。候选包确认后，在 Actions 打开 **Release catalog candidate**，填入成功的 **Preview catalog** 运行 ID 并选择包格式。默认仅生成草稿，并重新下载两份附件核对。勾选 **Publish after verification** 后才发布。v2 发布校验通过后设为仓库的 Latest。v3 供新版 App 通过官网独立清单读取。官网从对应 Release 的 `latest.json` 生成清单。
+生成清单时复核压缩包摘要、SQLite 表和列，以及版本允许的招聘类型。候选包确认后，在 Actions 打开 **Release catalog candidate**，填入成功的 **Preview catalog** 运行 ID。默认仅生成草稿，并重新下载两份附件核对。勾选 **Publish after verification** 后发布，匿名下载校验通过后设为仓库的 Latest。官网从对应 Release 的 `latest.json` 更新原有清单地址。

@@ -56,17 +56,14 @@ class CatalogTest(unittest.TestCase):
                                          {"as_of":clock,"today":date}))
             self.assertEqual(states("2026-12-01",stamp),{
                 "today":"recent","edge":"recent","old":"unconfirmed","missed":"unconfirmed",
-                "disabled":"unconfirmed","unknown":"unconfirmed", f"baidu:{posting_id}":"recent"})
+                "disabled":"unconfirmed","unknown":"unconfirmed", "social":"recent", f"baidu:{posting_id}":"recent"})
             baidu_job = dest.execute("SELECT url, recruit_type FROM jobs WHERE id=?", (f"baidu:{posting_id}",)).fetchone()
             self.assertEqual(baidu_job, (f"https://talent.baidu.com/jobs/detail/INTERN/{posting_id}", "intern"))
             tomorrow = states("2026-12-02","2026-12-02T12:00:00Z")
             self.assertNotIn("today",tomorrow)
             self.assertEqual(tomorrow["edge"],"unconfirmed")
-            with closing(sqlite3.connect(":memory:")) as expanded:
-                build_database(src, expanded, catalog, datetime.fromisoformat(stamp.replace("Z", "+00:00")),
-                               include_social=True)
-                self.assertEqual(expanded.execute("SELECT id FROM jobs WHERE recruit_type='social'").fetchall(),
-                                 [("social",)])
+            self.assertEqual(dest.execute("SELECT id FROM jobs WHERE recruit_type='social'").fetchall(),
+                             [("social",)])
 
     def test_baidu_details_use_official_route_and_preserve_posting_id(self):
         posting = "0016a3f3-f5d4-4930-b23b-a58b5dc093a8"
