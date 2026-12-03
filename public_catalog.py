@@ -9,11 +9,12 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
-from build import BEIJING
+from build import ALL_RECRUIT_TYPES, BEIJING
 from upstream import digest
 
 FIELDS = ("company", "title", "cities", "recruit_type", "published_on", "deadline", "last_seen", "url")
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
+RECRUIT_TYPE_PARAMETERS = ", ".join("?" for _ in ALL_RECRUIT_TYPES)
 SCHEMA = f"""
 PRAGMA user_version={SCHEMA_VERSION};
 CREATE TABLE jobs({', '.join(f'{field} TEXT' for field in FIELDS)});
@@ -27,6 +28,11 @@ def check_public_schema(db):
             != [("index", "jobs_type_seen"), ("table", "jobs")]
             or tuple(row[1] for row in db.execute("PRAGMA table_xinfo(jobs)")) != FIELDS):
         raise ValueError("岗位包超出公开字段范围或格式不符")
+    if db.execute(
+        f"SELECT 1 FROM jobs WHERE recruit_type IS NULL OR recruit_type NOT IN ({RECRUIT_TYPE_PARAMETERS}) LIMIT 1",
+        ALL_RECRUIT_TYPES,
+    ).fetchone():
+        raise ValueError("岗位包包含当前格式不支持的招聘类型")
 
 
 def project(src, dst, today):
@@ -35,7 +41,7 @@ def project(src, dst, today):
     query = f"""
         SELECT {', '.join('j.' + field if field != 'last_seen' else "date(j.last_seen,'+8 hours')" for field in FIELDS)}
         FROM jobs j JOIN sources s USING(source_id)
-        WHERE j.recruit_type IN ('campus','intern')
+        WHERE j.recruit_type IN ({RECRUIT_TYPE_PARAMETERS})
           AND j.link_kind='source_page'
           AND s.enabled=1 AND j.miss_count=0
           AND julianday(j.last_seen)>=julianday(s.last_success)
@@ -43,11 +49,11 @@ def project(src, dst, today):
         ORDER BY j.id
     """
     dst.executescript(SCHEMA)
-    rows = src.execute(query, (today,))
+    rows = src.execute(query, (*ALL_RECRUIT_TYPES, today))
     dst.executemany(f"INSERT INTO jobs VALUES ({','.join('?' for _ in FIELDS)})", rows)
     count = dst.execute("SELECT count(*) FROM jobs").fetchone()[0]
     if not count:
-        raise ValueError("目前没有符合条件的校招或实习岗位")
+        raise ValueError("目前没有符合条件的岗位")
     check_public_schema(dst)
     dst.commit()
     return count

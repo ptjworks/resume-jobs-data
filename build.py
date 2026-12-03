@@ -1,4 +1,4 @@
-"""Build an internal, read-only campus and internship discovery catalog."""
+"""Build an internal, read-only job discovery catalog."""
 import argparse
 import gzip
 import json
@@ -15,6 +15,8 @@ from quality import normalize_catalog
 from upstream import digest, fetch
 
 BEIJING = timezone(timedelta(hours=8))
+CAMPUS_RECRUIT_TYPES = ("campus", "intern")
+ALL_RECRUIT_TYPES = (*CAMPUS_RECRUIT_TYPES, "social")
 SCHEMA = """
 CREATE TABLE sources(
     source_id TEXT PRIMARY KEY, kind TEXT NOT NULL, record_kind TEXT NOT NULL,
@@ -60,7 +62,7 @@ def source_link(source, info, url, recruit_type, posting_id=None):
     parsed = urlsplit(url or "")
     if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
         raise ValueError(f"无效来源链接，来源 {source}")
-    if source == "baidu":
+    if source == "baidu" and recruit_type in CAMPUS_RECRUIT_TYPES:
         url = baidu_detail_url(url, recruit_type, posting_id)
     if source == "jsonportal-cec" and recruit_type == "campus":
         if re.fullmatch(r"https://campus\.cec\.com\.cn/position/\d+", url):
@@ -84,12 +86,13 @@ def build_database(src, dest, catalog, as_of):
         dest.execute("INSERT INTO sources VALUES(?,?,?,?,?)", (
             source, info.get("source_kind","unknown"), info.get("record_kind","unknown"),
             info.get("enabled"), successes.get(source)))
-    rows = src.execute("""
+    placeholders = ", ".join("?" for _ in ALL_RECRUIT_TYPES)
+    rows = src.execute(f"""
         SELECT j.*, c.name AS company FROM job j JOIN company c ON c.id=j.company_id
-        WHERE j.recruit_type IN ('campus','intern') AND NULLIF(j.closed_at,'') IS NULL
+        WHERE j.recruit_type IN ({placeholders}) AND NULLIF(j.closed_at,'') IS NULL
           AND (NULLIF(j.apply_end,'') IS NULL OR j.apply_end>=?)
         ORDER BY j.id
-    """, (today,))
+    """, (*ALL_RECRUIT_TYPES, today))
     for row in rows:
         source = row["source_id"]
         channel = row["recruit_type"]
@@ -101,7 +104,7 @@ def build_database(src, dest, catalog, as_of):
     params = {"today": today, "as_of": as_of.isoformat()}
     quality = normalize_catalog(dest, SEARCH, params, catalog)
     dest.commit()
-    counts = {t:dict() for t in ("campus","intern")}
+    counts = {category: {} for category in ALL_RECRUIT_TYPES}
     for category, status, count in dest.execute(
             f"SELECT recruit_type,availability,count(*) FROM ({SEARCH}) GROUP BY 1,2", params):
         counts[category][status] = count

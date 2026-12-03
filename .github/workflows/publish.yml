@@ -48,7 +48,7 @@ jobs:
           if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
             gh release create "$tag" "$dir/jobs.db.gz" "$dir/latest.json" \
               --repo "$repo" --target "$revision" --draft --latest=false \
-              --title "校招与实习岗位库 $tag" --notes "校招与实习岗位索引。来源为 Job Radar，岗位详情与投递以原始链接为准。"
+              --title "校招、实习与社招岗位库 $tag" --notes "校招、实习与社招岗位索引。来源为 Job Radar，岗位详情与投递以原始链接为准。"
           fi
           stage="$RUNNER_TEMP/verified"
           gh release download "$tag" --repo "$repo" --dir "$stage" --pattern jobs.db.gz --pattern latest.json
