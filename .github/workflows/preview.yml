@@ -20,21 +20,34 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m unittest discover -v
-      - name: Build the public-field candidate
+      - name: Build the public-field candidates
         run: |
-          python build.py > internal-result.json
+          python build.py --include-social > internal-result.json
           internal=$(jq -r .directory internal-result.json)
-          python public_catalog.py "$internal" out/public-candidate
-          tag=$(python release_manifest.py out/public-candidate --repo "$GITHUB_REPOSITORY")
-          echo "**Candidate:** $tag" >> "$GITHUB_STEP_SUMMARY"
-          jq '{source_as_of, count, size_bytes}' out/public-candidate/preview.json >> "$GITHUB_STEP_SUMMARY"
-      - name: Store the public-field candidate
+          for schema in 2 3; do
+            candidate="out/public-v$schema"
+            python public_catalog.py "$internal" "$candidate" --schema-version "$schema"
+            tag=$(python release_manifest.py "$candidate" --repo "$GITHUB_REPOSITORY")
+            echo "**Catalog v$schema:** $tag" >> "$GITHUB_STEP_SUMMARY"
+            jq '{source_as_of, count, size_bytes}' "$candidate/preview.json" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Store the campus and internship candidate
         uses: actions/upload-artifact@v4
         with:
           name: catalog-candidate-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            out/public-candidate/jobs.db.gz
-            out/public-candidate/preview.json
-            out/public-candidate/latest.json
+            out/public-v2/jobs.db.gz
+            out/public-v2/preview.json
+            out/public-v2/latest.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Store the candidate with social jobs
+        uses: actions/upload-artifact@v4
+        with:
+          name: catalog-v3-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            out/public-v3/jobs.db.gz
+            out/public-v3/preview.json
+            out/public-v3/latest.json
           if-no-files-found: error
           retention-days: 7

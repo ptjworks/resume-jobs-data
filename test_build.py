@@ -30,6 +30,7 @@ class CatalogTest(unittest.TestCase):
                 ("closed","campus",None,stamp,stamp,stamp,True),
                 ("expired","intern","2026-11-30",None,stamp,stamp,True),
                 ("social","social",None,None,stamp,stamp,True),
+                ("social-expired","social","2026-11-30",None,stamp,stamp,True),
             ]
             for id_, channel, end, closed, seen, success, enabled in cases:
                 if enabled is not None:
@@ -61,6 +62,11 @@ class CatalogTest(unittest.TestCase):
             tomorrow = states("2026-12-02","2026-12-02T12:00:00Z")
             self.assertNotIn("today",tomorrow)
             self.assertEqual(tomorrow["edge"],"unconfirmed")
+            with closing(sqlite3.connect(":memory:")) as expanded:
+                build_database(src, expanded, catalog, datetime.fromisoformat(stamp.replace("Z", "+00:00")),
+                               include_social=True)
+                self.assertEqual(expanded.execute("SELECT id FROM jobs WHERE recruit_type='social'").fetchall(),
+                                 [("social",)])
 
     def test_baidu_details_use_official_route_and_preserve_posting_id(self):
         posting = "0016a3f3-f5d4-4930-b23b-a58b5dc093a8"

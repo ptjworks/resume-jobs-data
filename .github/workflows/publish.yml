@@ -6,6 +6,13 @@ on:
         description: Successful Preview catalog run ID
         required: true
         type: string
+      catalog_schema:
+        description: Catalog format (2 = campus and internship, 3 = also social)
+        type: choice
+        options:
+          - "2"
+          - "3"
+        default: "2"
       publish:
         description: Publish after verification on a public repository
         default: false
@@ -24,6 +31,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
+      CATALOG_SCHEMA: ${{ inputs.catalog_schema }}
       PUBLISH: ${{ inputs.publish }}
     steps:
       - uses: actions/checkout@v4
@@ -38,17 +46,23 @@ jobs:
             test "$(gh repo view "$repo" --json visibility --jq .visibility)" = PUBLIC
           fi
           [[ "$CANDIDATE_RUN_ID" =~ ^[0-9]+$ ]]
+          case "$CATALOG_SCHEMA" in
+            2) artifact=catalog-candidate; title="校招与实习岗位库" ;;
+            3) artifact=catalog-v3-candidate; title="校招、实习与社招岗位库" ;;
+            *) exit 1 ;;
+          esac
           run=$(gh api "repos/$repo/actions/runs/$CANDIDATE_RUN_ID")
           jq -e '.path == ".github/workflows/preview.yml" and .head_branch == "main" and .conclusion == "success"' <<< "$run" >/dev/null
           attempt=$(jq -r .run_attempt <<< "$run")
           revision=$(jq -r .head_sha <<< "$run")
           dir="$RUNNER_TEMP/candidate"
-          gh run download "$CANDIDATE_RUN_ID" --repo "$repo" --name "catalog-candidate-$CANDIDATE_RUN_ID-$attempt" --dir "$dir"
+          gh run download "$CANDIDATE_RUN_ID" --repo "$repo" --name "$artifact-$CANDIDATE_RUN_ID-$attempt" --dir "$dir"
+          test "$(jq -r .schema_version "$dir/preview.json")" = "$CATALOG_SCHEMA"
           tag=$(python release_manifest.py "$dir" --repo "$repo")
           if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
             gh release create "$tag" "$dir/jobs.db.gz" "$dir/latest.json" \
               --repo "$repo" --target "$revision" --draft --latest=false \
-              --title "校招与实习岗位库 $tag" --notes "校招与实习岗位索引。来源为 Job Radar，岗位详情与投递以原始链接为准。"
+              --title "$title $tag" --notes "来源为 Job Radar，岗位详情与投递以原始链接为准。"
           fi
           stage="$RUNNER_TEMP/verified"
           gh release download "$tag" --repo "$repo" --dir "$stage" --pattern jobs.db.gz --pattern latest.json
@@ -70,5 +84,7 @@ jobs:
             curl --fail --silent --show-error --location --retry 3 --max-time 120 "$base/$file" -o "$RUNNER_TEMP/$file"
             cmp "$VERIFIED_RELEASE/$file" "$RUNNER_TEMP/$file"
           done
-          gh release edit "$TAG" --repo "$repo" --latest
+          if [ "$CATALOG_SCHEMA" = 2 ]; then
+            gh release edit "$TAG" --repo "$repo" --latest
+          fi
           echo "[公开版本清单]($base/latest.json)" >> "$GITHUB_STEP_SUMMARY"
