@@ -1,6 +1,6 @@
 # 网申快填校招与实习数据
 
-此仓库负责网申快填的校招和实习岗位包。GitHub Actions 每天北京时间 11:17 读取 Job Radar，也可以从 **Preview catalog → Run workflow** 手动运行。工作流的 Summary 列出岗位数量、包大小和数据时间。Artifacts 提供六字段候选包与发布清单，保留七天。
+此仓库负责网申快填的校招和实习岗位包。GitHub Actions 每天北京时间 11:17 和 17:17 检查 Job Radar，第二次用于补上白天较晚到达的更新。也可以从 **Preview catalog → Run workflow** 手动生成候选包。工作流的 Summary 列出岗位数量、包大小和数据时间。Artifacts 提供候选包与发布清单，保留七天。
 
 主应用跟踪议题见 [ptjworks/resume-form-assistant-plugin#620](https://github.com/ptjworks/resume-form-assistant-plugin/issues/620)。
 
@@ -52,4 +52,8 @@ python3 public_catalog.py out/<内部候选目录> out/<公开候选目录>
 python3 release_manifest.py out/<公开候选目录> --repo ptjworks/resume-jobs-data
 ```
 
-生成清单时复核压缩包摘要、SQLite 表和列。候选包确认后，在 Actions 打开 **Release catalog candidate**，填入成功的 **Preview catalog** 运行 ID。默认仅生成草稿，并重新下载两份附件核对。公开仓库可勾选 **Publish after verification**，工作流发布后会尝试匿名下载两份附件，校验成功才标为 Latest。相同内容复用现有标签。官网版本清单使用此 Release 的 `latest.json`。
+生成清单时复核压缩包摘要、SQLite 表和列。定时预览成功后会自动运行 **Release catalog candidate**。公开下载校验成功后，工作流将 Release 标为 Latest，再通知官网仓库 `ptjworks/tools` 更新上线。相同内容复用现有标签。官网已经提供同一份清单时，发布流程跳过通知。
+
+跨仓库通知使用 Actions Secret `JOBS_SITE_DISPATCH_TOKEN`。凭据只需访问 `ptjworks/tools`，仓库权限为 **Actions: Read and write**。通知重试仍失败时，可以重跑发布任务，或者在官网手动运行 **Sync jobs catalog**，两种方式都能复用已发布的包。
+
+手动发布时，在 Actions 打开 **Release catalog candidate**，填入成功的 **Preview catalog** 运行 ID。默认生成草稿，勾选 **Publish after verification** 后才公开发布。

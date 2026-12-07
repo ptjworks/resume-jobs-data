@@ -1,5 +1,9 @@
 name: Release catalog candidate
 on:
+  workflow_run:
+    workflows: [Preview catalog]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       candidate_run_id:
@@ -15,21 +19,37 @@ permissions:
   contents: write
 concurrency:
   group: catalog-publish
-  cancel-in-progress: false
+  queue: max
 jobs:
   release:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+        (github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.event == 'schedule' &&
+          github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       GH_TOKEN: ${{ github.token }}
-      CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
-      PUBLISH: ${{ inputs.publish }}
+      CANDIDATE_RUN_ID: ${{ github.event.workflow_run.id || inputs.candidate_run_id }}
+      PUBLISH: ${{ github.event_name == 'workflow_run' || inputs.publish }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Check website notification credentials for automatic publishing
+        if: github.event_name == 'workflow_run'
+        env:
+          SITE_TOKEN: ${{ secrets.JOBS_SITE_DISPATCH_TOKEN }}
+        run: |
+          if [[ -z "$SITE_TOKEN" ]]; then
+            echo "::error::Configure JOBS_SITE_DISPATCH_TOKEN before automatic publishing."
+            exit 1
+          fi
       - name: Verify the candidate and stage its Release
         run: |
           set -euo pipefail
@@ -39,7 +59,10 @@ jobs:
           fi
           [[ "$CANDIDATE_RUN_ID" =~ ^[0-9]+$ ]]
           run=$(gh api "repos/$repo/actions/runs/$CANDIDATE_RUN_ID")
-          jq -e '.path == ".github/workflows/preview.yml" and .head_branch == "main" and .conclusion == "success"' <<< "$run" >/dev/null
+          jq -e --arg repo "$repo" '
+            .path == ".github/workflows/preview.yml" and .head_branch == "main" and
+            .head_repository.full_name == $repo and .conclusion == "success"
+          ' <<< "$run" >/dev/null
           attempt=$(jq -r .run_attempt <<< "$run")
           revision=$(jq -r .head_sha <<< "$run")
           dir="$RUNNER_TEMP/candidate"
@@ -58,10 +81,20 @@ jobs:
           echo "VERIFIED_RELEASE=$stage" >> "$GITHUB_ENV"
           gh release view "$tag" --repo "$repo" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"
       - name: Publish and verify anonymous downloads
-        if: inputs.publish
+        if: github.event_name == 'workflow_run' || inputs.publish
         run: |
           set -euo pipefail
           repo="$GITHUB_REPOSITORY"
+          latest=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
+          if [[ "$latest" != "$TAG" ]]; then
+            gh release download "$latest" --repo "$repo" --pattern latest.json --output "$RUNNER_TEMP/previous.json"
+            published_at=$(date -u -d "$(jq -er .source_as_of "$RUNNER_TEMP/previous.json")" +%s)
+            candidate_at=$(date -u -d "$(jq -er .source_as_of "$VERIFIED_RELEASE/latest.json")" +%s)
+            if (( candidate_at <= published_at )); then
+              echo "Candidate data is no newer than the current catalog ($latest)." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
           if [ "$(gh release view "$TAG" --repo "$repo" --json isDraft --jq .isDraft)" = true ]; then
             gh release edit "$TAG" --repo "$repo" --draft=false --latest=false
           fi
@@ -70,5 +103,35 @@ jobs:
             curl --fail --silent --show-error --location --retry 3 --max-time 120 "$base/$file" -o "$RUNNER_TEMP/$file"
             cmp "$VERIFIED_RELEASE/$file" "$RUNNER_TEMP/$file"
           done
-          gh release edit "$TAG" --repo "$repo" --latest
+          if [[ "$latest" != "$TAG" ]]; then
+            gh release edit "$TAG" --repo "$repo" --latest
+          fi
+          echo "SYNC_TAG=$TAG" >> "$GITHUB_ENV"
           echo "[公开版本清单]($base/latest.json)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Notify the website to sync the published catalog
+        if: env.SYNC_TAG != ''
+        env:
+          SITE_TOKEN: ${{ secrets.JOBS_SITE_DISPATCH_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$SITE_TOKEN" ]]; then
+            echo "::warning::JOBS_SITE_DISPATCH_TOKEN is missing. Sync the website separately."
+            exit 0
+          fi
+          site="https://19991107.xyz/tools/wangshen-kuaitian/jobs/latest.json"
+          if curl -fsS --max-time 15 "$site" -o "$RUNNER_TEMP/live.json" &&
+             jq -eS . "$RUNNER_TEMP/live.json" > "$RUNNER_TEMP/live-sorted.json" &&
+             cmp -s <(jq -S . "$VERIFIED_RELEASE/latest.json") "$RUNNER_TEMP/live-sorted.json"; then
+            echo "The website already serves $SYNC_TAG."
+            exit 0
+          fi
+          for delay in 0 5 15; do
+            sleep "$delay"
+            if jq -n --arg tag "$SYNC_TAG" '{ref: "main", inputs: {release_tag: $tag, redeploy: "true"}}' |
+              GH_TOKEN="$SITE_TOKEN" gh api --method POST --input - \
+                repos/ptjworks/tools/actions/workflows/sync-jobs-catalog.yml/dispatches; then
+              exit 0
+            fi
+          done
+          echo "::error::The catalog was published, but website notification failed. Retry this run."
+          exit 1
