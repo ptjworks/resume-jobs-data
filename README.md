@@ -57,3 +57,9 @@ python3 release_manifest.py out/<公开候选目录> --repo ptjworks/resume-jobs
 跨仓库通知使用 Actions Secret `JOBS_SITE_DISPATCH_TOKEN`。凭据只需访问 `ptjworks/tools`，仓库权限为 **Actions: Read and write**。通知重试仍失败时，可以重跑发布任务，或者在官网手动运行 **Sync jobs catalog**，两种方式都能复用已发布的包。
 
 手动发布时，在 Actions 打开 **Release catalog candidate**，填入成功的 **Preview catalog** 运行 ID。默认生成草稿，勾选 **Publish after verification** 后才公开发布。授权或续期后，可用同一候选包勾选 **Test or resend website notification even if the manifest is already live**，复用 Release 并测试跨仓库通知。
+
+### 定时预览漏跑补救
+
+独立的 Cloudflare Worker `resume-jobs-watchdog` 在北京时间 12:17 查询上午的 GitHub Actions 运行记录。上午预览缺失或已失败时，Worker 请求一次 `Retry catalog for YYYY-MM-DD`。预览已成功、在排队或正在运行时跳过，已有同日补跑记录时也跳过。补跑成功后走自动发布和官网同步。17:17 的定时预览继续检查上游后到的数据。
+
+Worker Secret `GITHUB_JOBS_RETRY_TOKEN` 需要 `ptjworks/resume-jobs-data` 的 **Actions: Read and write** 权限。Cloudflare Workers 日志记录补跑、跳过和请求失败。校验 Worker 行为可运行 `node --test watchdog/check-schedule.test.mjs`。授权配置完成后，在对应 Cloudflare 账号部署 `watchdog/wrangler.jsonc`。

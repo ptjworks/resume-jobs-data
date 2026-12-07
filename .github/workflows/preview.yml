@@ -1,6 +1,11 @@
 name: Preview catalog
+run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.retry_day != '' && format('Retry catalog for {0}', inputs.retry_day) || '' }}
 on:
   workflow_dispatch:
+    inputs:
+      retry_day:
+        description: Date of the scheduled run being replaced (YYYY-MM-DD, Beijing time)
+        type: string
   schedule:
     - cron: "17 3 * * *"
     - cron: "17 9 * * *"
@@ -10,12 +15,21 @@ permissions:
   contents: read
 concurrency:
   group: catalog-preview
-  cancel-in-progress: false
+  queue: max
 jobs:
   preview:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - name: Validate the retry date
+        if: github.event_name == 'workflow_dispatch' && inputs.retry_day != ''
+        env:
+          RETRY_DAY: ${{ inputs.retry_day }}
+        run: |
+          if [[ "$RETRY_DAY" != "$(TZ=Asia/Shanghai date +%F)" ]]; then
+            echo "::error::A catalog retry must use today's date in Beijing."
+            exit 1
+          fi
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
