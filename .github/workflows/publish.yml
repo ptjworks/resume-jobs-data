@@ -14,6 +14,10 @@ on:
         description: Publish after verification on a public repository
         default: false
         type: boolean
+      resend_notification:
+        description: Test or resend website notification even if the manifest is already live
+        default: false
+        type: boolean
 permissions:
   actions: read
   contents: write
@@ -112,14 +116,20 @@ jobs:
         if: env.SYNC_TAG != ''
         env:
           SITE_TOKEN: ${{ secrets.JOBS_SITE_DISPATCH_TOKEN }}
+          RESEND: ${{ inputs.resend_notification }}
         run: |
           set -euo pipefail
           if [[ -z "$SITE_TOKEN" ]]; then
+            if [[ "$RESEND" == true ]]; then
+              echo "::error::Configure JOBS_SITE_DISPATCH_TOKEN before testing the notification."
+              exit 1
+            fi
             echo "::warning::JOBS_SITE_DISPATCH_TOKEN is missing. Sync the website separately."
             exit 0
           fi
           site="https://19991107.xyz/tools/wangshen-kuaitian/jobs/latest.json"
-          if curl -fsS --max-time 15 "$site" -o "$RUNNER_TEMP/live.json" &&
+          if [[ "$RESEND" != true ]] &&
+             curl -fsS --max-time 15 "$site" -o "$RUNNER_TEMP/live.json" &&
              jq -eS . "$RUNNER_TEMP/live.json" > "$RUNNER_TEMP/live-sorted.json" &&
              cmp -s <(jq -S . "$VERIFIED_RELEASE/latest.json") "$RUNNER_TEMP/live-sorted.json"; then
             echo "The website already serves $SYNC_TAG."

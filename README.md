@@ -56,4 +56,4 @@ python3 release_manifest.py out/<公开候选目录> --repo ptjworks/resume-jobs
 
 跨仓库通知使用 Actions Secret `JOBS_SITE_DISPATCH_TOKEN`。凭据只需访问 `ptjworks/tools`，仓库权限为 **Actions: Read and write**。通知重试仍失败时，可以重跑发布任务，或者在官网手动运行 **Sync jobs catalog**，两种方式都能复用已发布的包。
 
-手动发布时，在 Actions 打开 **Release catalog candidate**，填入成功的 **Preview catalog** 运行 ID。默认生成草稿，勾选 **Publish after verification** 后才公开发布。
+手动发布时，在 Actions 打开 **Release catalog candidate**，填入成功的 **Preview catalog** 运行 ID。默认生成草稿，勾选 **Publish after verification** 后才公开发布。授权或续期后，可用同一候选包勾选 **Test or resend website notification even if the manifest is already live**，复用 Release 并测试跨仓库通知。
