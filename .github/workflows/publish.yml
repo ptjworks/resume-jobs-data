@@ -127,7 +127,7 @@ jobs:
           fi
           for delay in 0 5 15; do
             sleep "$delay"
-            if jq -n --arg tag "$SYNC_TAG" '{ref: "main", inputs: {release_tag: $tag}}' |
+            if jq -n --arg tag "$SYNC_TAG" '{ref: "main", inputs: {release_tag: $tag, redeploy: "true"}}' |
               GH_TOKEN="$SITE_TOKEN" gh api --method POST --input - \
                 repos/ptjworks/tools/actions/workflows/sync-jobs-catalog.yml/dispatches; then
               exit 0
