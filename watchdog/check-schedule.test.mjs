@@ -3,7 +3,12 @@ import { test } from "node:test";
 import { checkSchedule } from "./check-schedule.mjs";
 
 const checkAt = Date.parse("2026-12-08T04:17:00Z");
-const initialRun = { event: "schedule", status: "completed", conclusion: "success" };
+const initialRun = {
+  event: "schedule",
+  status: "completed",
+  conclusion: "success",
+  created_at: "2026-12-08T03:17:00Z",
+};
 
 async function check(runs, total = runs.length) {
   const dispatches = [];
@@ -11,7 +16,7 @@ async function check(runs, total = runs.length) {
     const endpoint = new URL(url);
     if (endpoint.pathname.endsWith("/runs")) {
       assert.equal(endpoint.searchParams.get("branch"), "main");
-      assert.equal(endpoint.searchParams.get("created"), ">=2026-12-08T03:17:00.000Z");
+      assert.equal(endpoint.searchParams.get("created"), ">=2026-12-07T16:00:00.000Z");
       return Response.json({ workflow_runs: runs, total_count: total });
     }
     assert.equal(endpoint.pathname.endsWith("/preview.yml/dispatches"), true);
@@ -23,7 +28,11 @@ async function check(runs, total = runs.length) {
 }
 
 test("requests one same-day backup when the morning schedule is missing or failed", async () => {
-  for (const runs of [[], [{ ...initialRun, conclusion: "failure" }]]) {
+  for (const runs of [
+    [],
+    [{ ...initialRun, conclusion: "failure" }],
+    [{ ...initialRun, created_at: "2026-12-08T00:00:00Z" }],
+  ]) {
     const { dispatches } = await check(runs);
     assert.deepEqual(dispatches, [{ ref: "main", inputs: { retry_day: "2026-12-08" } }]);
   }
@@ -42,6 +51,7 @@ test("does not request another backup even if the first backup failed", async ()
     status: "completed",
     conclusion: "failure",
     display_title: "Retry catalog for 2026-12-08",
+    created_at: "2026-12-08T01:30:00Z",
   };
   assert.deepEqual((await check([previousRetry])).dispatches, []);
 });
