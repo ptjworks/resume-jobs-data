@@ -1,13 +1,14 @@
 const previewWorkflow = "https://api.github.com/repos/ptjworks/resume-jobs-data/actions/workflows/preview.yml";
-const hour = 60 * 60 * 1000;
+const beijingOffset = 8 * 60 * 60 * 1000;
 
 export async function checkSchedule(scheduledTime, token, request = fetch) {
   if (!token) throw new Error("Set the GITHUB_JOBS_RETRY_TOKEN Worker secret.");
 
-  // 12:17 Beijing is 04:17 UTC on the same date. Look back to the 11:17 slot.
-  const day = new Date(scheduledTime).toISOString().slice(0, 10);
+  // Match backup requests made any time today, including an earlier manual test.
+  const day = new Date(scheduledTime + beijingOffset).toISOString().slice(0, 10);
   const retryTitle = `Retry catalog for ${day}`;
-  const since = new Date(scheduledTime - hour).toISOString();
+  const since = new Date(Date.parse(`${day}T00:00:00Z`) - beijingOffset).toISOString();
+  const primarySlot = Date.parse(`${day}T03:17:00Z`);
   const query = new URLSearchParams({ branch: "main", created: `>=${since}`, per_page: "100" });
   const headers = {
     "Accept": "application/vnd.github+json",
@@ -28,7 +29,7 @@ export async function checkSchedule(scheduledTime, token, request = fetch) {
   if (runs.some(run => run.event === "workflow_dispatch" && run.display_title === retryTitle)) {
     return "A backup preview was already requested.";
   }
-  if (runs.some(run => run.event === "schedule" &&
+  if (runs.some(run => run.event === "schedule" && Date.parse(run.created_at) >= primarySlot &&
       (run.status !== "completed" || run.conclusion === "success"))) {
     return "A scheduled preview is active or succeeded.";
   }
